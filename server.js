@@ -113,12 +113,12 @@ async function ask(id, messages) {
   const model = chosen[id] || p.model;
   try { return await run(model); }
   catch (e) {
-    if (e.status === 404 || e.status === 400) {
+    if (e.status === 404 || e.status === 400) { const first0 = e.message;
       const alts = (await listCandidates(p).catch(() => [])).filter(m => m !== model);
       for (const alt of alts) {
         try { const out = await run(alt); chosen[id] = alt; return out; } catch (e2) { e = e2; }
       }
-      e.message += ' | models seen: ' + (p.seen || []).join(',').slice(0, 300);
+      e.message = first0 + ' || ' + e.message + ' | models seen: ' + (p.seen || []).join(',').slice(0, 300);
     }
     throw e;
   }
