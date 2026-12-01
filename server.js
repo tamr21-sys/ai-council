@@ -9,7 +9,7 @@ const TIMEOUT_MS = 60000;
 
 const E = process.env;
 const PROVIDERS = [
-  { id: 'gemini', name: 'Google Gemini', key: E.GEMINI_API_KEY || E.GOOGLE_API_KEY, kind: 'gemini', model: E.GEMINI_MODEL || 'gemini-2.5-flash', prefer: /gemini-(2\.5|2\.0|3)[\w.-]*flash/ },
+  { id: 'gemini', name: 'Google Gemini', key: E.GEMINI_API_KEY || E.GOOGLE_API_KEY, kind: 'gemini', model: E.GEMINI_MODEL || 'gemini-2.5-flash', prefer: /gemini.*flash/ },
   { id: 'groq', name: 'Groq (Llama)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL || 'llama-3.3-70b-versatile', prefer: /llama.*70b|gpt-oss-120b/ },
   { id: 'groq-oss', name: 'Groq (GPT-OSS)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL2 || 'openai/gpt-oss-120b', prefer: /gpt-oss/ },
   { id: 'mistral', name: 'Mistral', key: E.MISTRAL_API_KEY, base: 'https://api.mistral.ai/v1', model: E.MISTRAL_MODEL || 'mistral-small-latest', prefer: /mistral-(small|medium)/ },
@@ -76,18 +76,23 @@ async function callGemini(key, model, messages) {
   return out.trim();
 }
 
-async function pickFallbackModel(p) {
-  // If the default model name is gone, ask the provider for its list and pick a preferred one.
+async function listCandidates(p) {
+  // Ask the provider which models exist; return preferred ones first.
+  let names;
   if (p.kind === 'gemini') {
-    const r = await fetchT('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', { headers: { 'x-goog-api-key': p.key } });
+    const r = await fetchT('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': p.key } });
     const j = await r.json();
-    const names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
-    return names.find(n => p.prefer.test(n) && !/preview|exp|image|tts|thinking/.test(n)) || names.find(n => p.prefer.test(n));
+    names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
+  } else {
+    const r = await fetchT(p.base + '/models', { headers: { authorization: 'Bearer ' + p.key } });
+    const j = await r.json();
+    names = (j.data || []).map(m => m.id);
   }
-  const r = await fetchT(p.base + '/models', { headers: { authorization: 'Bearer ' + p.key } });
-  const j = await r.json();
-  const names = (j.data || []).map(m => m.id);
-  return names.find(n => p.prefer.test(n));
+  const bad = /preview|exp|image|tts|thinking|embed|vision|audio|live|guard|whisper|lite|robotics|computer|learnlm|gemma/i;
+  const good = names.filter(n => p.prefer.test(n) && !bad.test(n));
+  const rest = names.filter(n => p.prefer.test(n) && bad.test(n));
+  p.seen = names.slice(0, 40);
+  return [...good, ...rest].slice(0, 4);
 }
 
 const chosen = {}; // cache of working model per provider
@@ -109,8 +114,11 @@ async function ask(id, messages) {
   try { return await run(model); }
   catch (e) {
     if (e.status === 404 || e.status === 400) {
-      const alt = await pickFallbackModel(p).catch(() => null);
-      if (alt && alt !== model) { chosen[id] = alt; return run(alt); }
+      const alts = (await listCandidates(p).catch(() => [])).filter(m => m !== model);
+      for (const alt of alts) {
+        try { const out = await run(alt); chosen[id] = alt; return out; } catch (e2) { e = e2; }
+      }
+      e.message += ' | models seen: ' + (p.seen || []).join(',').slice(0, 300);
     }
     throw e;
   }
@@ -170,8 +178,8 @@ const server = http.createServer(async (req, res) => {
     if (!global.__st || Date.now() - global.__st.t > 600000) {
       const out = {};
       await Promise.all(allModels().map(async m => {
-        try { await ask(m.id, [{ role: 'user', content: 'Say hi in one word.' }]); out[m.name] = 'ok'; }
-        catch (e) { out[m.name] = 'fail: ' + String(e.message).slice(0, 80); }
+        try { await ask(m.id, [{ role: 'user', content: 'Say hi in one word.' }]); out[m.name] = 'ok (' + (chosen[m.id] || m.model) + ')'; }
+        catch (e) { out[m.name] = 'fail: ' + String(e.message).slice(0, 500); }
       }));
       global.__st = { t: Date.now(), out };
     }
