@@ -165,6 +165,18 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') { res.end('ok'); return; }
+  if (url.pathname === '/api/selftest') {
+    // Reports only ok/fail per model (no content, no keys). Cached 10 minutes to protect free quotas.
+    if (!global.__st || Date.now() - global.__st.t > 600000) {
+      const out = {};
+      await Promise.all(allModels().map(async m => {
+        try { await ask(m.id, [{ role: 'user', content: 'Say hi in one word.' }]); out[m.name] = 'ok'; }
+        catch (e) { out[m.name] = 'fail: ' + String(e.message).slice(0, 80); }
+      }));
+      global.__st = { t: Date.now(), out };
+    }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(global.__st.out)); return;
+  }
   if (url.pathname === '/api/models') {
     if (PASSWORD && req.headers['x-password'] !== PASSWORD) { res.writeHead(401).end(JSON.stringify({ error: 'password' })); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
