@@ -14,7 +14,7 @@ const PROVIDERS = [
   { id: 'groq-oss', name: 'Groq (GPT-OSS)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL2 || 'openai/gpt-oss-120b', prefer: /gpt-oss/ },
   { id: 'mistral', name: 'Mistral', key: E.MISTRAL_API_KEY, base: 'https://api.mistral.ai/v1', model: E.MISTRAL_MODEL || 'mistral-small-latest', prefer: /mistral-(small|medium)/ },
   { id: 'cerebras', name: 'Cerebras', key: E.CEREBRAS_API_KEY, base: 'https://api.cerebras.ai/v1', model: E.CEREBRAS_MODEL || 'llama-3.3-70b', prefer: /llama|gpt-oss|qwen/ },
-  { id: 'github', name: 'GitHub Models', key: E.GITHUB_MODELS_TOKEN, base: 'https://models.inference.ai.azure.com', model: E.GITHUB_MODEL || 'openai/gpt-4.1-mini', prefer: /gpt-4/ },
+  { id: 'github', name: 'GitHub Models', key: E.GITHUB_MODELS_TOKEN, base: 'https://models.github.ai/inference', model: E.GITHUB_MODEL || 'openai/gpt-4.1-mini', prefer: /gpt-4/ },
   { id: 'nvidia', name: 'NVIDIA NIM', key: E.NVIDIA_API_KEY, base: 'https://integrate.api.nvidia.com/v1', model: E.NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct', prefer: /llama.*70b/ },
   { id: 'huggingface', name: 'Hugging Face', key: E.HF_TOKEN, base: 'https://router.huggingface.co/v1', model: E.HF_MODEL || 'Qwen/Qwen2.5-72B-Instruct', prefer: /qwen|llama/i },
 ];
@@ -54,7 +54,7 @@ async function callOpenAI(base, key, model, messages, extraHeaders = {}) {
   });
   const txt = await r.text();
   if (!r.ok) { const e = new Error(`HTTP ${r.status}: ${txt.slice(0, 160)}`); e.status = r.status; throw e; }
-  const j = JSON.parse(txt);
+  let j; try { j = JSON.parse(txt); } catch (pe) { throw new Error('non-JSON ' + r.status + ' ' + r.url + ' ' + JSON.stringify(txt.slice(0, 80))); }
   const out = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
   if (!out) throw new Error('empty reply');
   return out.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
