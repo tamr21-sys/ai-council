@@ -90,7 +90,7 @@ async function listCandidates(p) {
   }
   const bad = /preview|exp|safeguard|prompt-guard|image|tts|thinking|embed|vision|audio|live|guard|whisper|lite|robotics|computer|learnlm|gemma/i;
   const good = names.filter(n => p.prefer.test(n) && !bad.test(n));
-  const rest = names.filter(n => p.prefer.test(n) && bad.test(n));
+  const rest = names.filter(n => p.prefer.test(n) && bad.test(n) && !/guard|whisper|tts|embed/i.test(n));
   p.seen = names.slice(0, 40);
   return [...good, ...rest].slice(0, 4);
 }
