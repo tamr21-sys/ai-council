@@ -10,7 +10,7 @@ const TIMEOUT_MS = 60000;
 const E = process.env;
 const PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini', key: E.GEMINI_API_KEY || E.GOOGLE_API_KEY, kind: 'gemini', model: E.GEMINI_MODEL || 'gemini-2.5-flash', prefer: /gemini.*flash/ },
-  { id: 'groq', name: 'Groq (Llama)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL || 'llama-3.3-70b-versatile', prefer: /llama.*70b|gpt-oss-120b/ },
+  { id: 'groq', name: 'Groq (Llama)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL || 'llama-3.3-70b-versatile', prefer: /llama/ },
   { id: 'groq-oss', name: 'Groq (GPT-OSS)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL2 || 'openai/gpt-oss-120b', prefer: /gpt-oss/ },
   { id: 'mistral', name: 'Mistral', key: E.MISTRAL_API_KEY, base: 'https://api.mistral.ai/v1', model: E.MISTRAL_MODEL || 'mistral-small-latest', prefer: /mistral-(small|medium)/ },
   { id: 'cerebras', name: 'Cerebras', key: E.CEREBRAS_API_KEY, base: 'https://api.cerebras.ai/v1', model: E.CEREBRAS_MODEL || 'llama-3.3-70b', prefer: /llama|gpt-oss|qwen/ },
@@ -88,7 +88,7 @@ async function listCandidates(p) {
     const j = await r.json();
     names = (j.data || []).map(m => m.id);
   }
-  const bad = /preview|exp|image|tts|thinking|embed|vision|audio|live|guard|whisper|lite|robotics|computer|learnlm|gemma/i;
+  const bad = /preview|exp|safeguard|prompt-guard|image|tts|thinking|embed|vision|audio|live|guard|whisper|lite|robotics|computer|learnlm|gemma/i;
   const good = names.filter(n => p.prefer.test(n) && !bad.test(n));
   const rest = names.filter(n => p.prefer.test(n) && bad.test(n));
   p.seen = names.slice(0, 40);
