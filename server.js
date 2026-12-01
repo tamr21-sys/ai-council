@@ -9,12 +9,12 @@ const TIMEOUT_MS = 60000;
 
 const E = process.env;
 const PROVIDERS = [
-  { id: 'gemini', name: 'Google Gemini', key: E.GEMINI_API_KEY || E.GOOGLE_API_KEY, kind: 'gemini', model: E.GEMINI_MODEL || 'gemini-2.5-flash', prefer: /gemini.*flash/ },
+  { id: 'gemini', name: 'Google Gemini', key: E.GEMINI_API_KEY || E.GOOGLE_API_KEY, kind: 'gemini', model: E.GEMINI_MODEL || 'gemini-flash-latest', prefer: /gemini.*flash/ },
   { id: 'groq', name: 'Groq (Qwen)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL || 'llama-3.3-70b-versatile', prefer: /qwen|llama-[34]/ },
   { id: 'groq-oss', name: 'Groq (GPT-OSS)', key: E.GROQ_API_KEY, base: 'https://api.groq.com/openai/v1', model: E.GROQ_MODEL2 || 'openai/gpt-oss-120b', prefer: /gpt-oss/ },
   { id: 'mistral', name: 'Mistral', key: E.MISTRAL_API_KEY, base: 'https://api.mistral.ai/v1', model: E.MISTRAL_MODEL || 'mistral-small-latest', prefer: /mistral-(small|medium)/ },
   { id: 'cerebras', name: 'Cerebras', key: E.CEREBRAS_API_KEY, base: 'https://api.cerebras.ai/v1', model: E.CEREBRAS_MODEL || 'llama-3.3-70b', prefer: /llama|gpt-oss|qwen/ },
-  { id: 'github', name: 'GitHub Models', key: E.GITHUB_MODELS_TOKEN, base: 'https://models.github.ai/inference', model: E.GITHUB_MODEL || 'openai/gpt-4.1-mini', prefer: /gpt-4/ },
+  { id: 'github', name: 'GitHub Models', key: E.GITHUB_MODELS_TOKEN, base: 'https://models.inference.ai.azure.com', model: E.GITHUB_MODEL || 'openai/gpt-4.1-mini', prefer: /gpt-4/ },
   { id: 'nvidia', name: 'NVIDIA NIM', key: E.NVIDIA_API_KEY, base: 'https://integrate.api.nvidia.com/v1', model: E.NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct', prefer: /llama.*70b/ },
   { id: 'huggingface', name: 'Hugging Face', key: E.HF_TOKEN, base: 'https://router.huggingface.co/v1', model: E.HF_MODEL || 'Qwen/Qwen2.5-72B-Instruct', prefer: /qwen|llama/i },
 ];
