@@ -5,7 +5,45 @@ const path = require('path');
 const PORT = process.env.PORT || 3000;
 const PASSWORD = process.env.COUNCIL_PASSWORD || '';
 const MOCK = process.env.MOCK === '1';
-const TIMEOUT_MS = 60000;
+const TIMEOUT_MS = 90000;
+process.on('uncaughtException', e => console.error('uncaught', e && e.message));
+process.on('unhandledRejection', e => console.error('unhandled', e && e.message));
+const withDeadline = (p, ms) => { let t; return Promise.race([p, new Promise((_, rj) => { t = setTimeout(() => rj(new Error('انتهت المهلة (النموذج بطيء)')), ms); })]).finally(() => clearTimeout(t)); };
+const MAX_BODY = 1500000; // chars of input we accept
+// approx max input chars each provider can take whole (free-tier limits); bigger inputs are read in chunks
+const CAPS = { gemini: 700000, cohere: 300000, cloudflare: 40000, groq: 16000, 'groq-oss': 16000 };
+const capOf = id => CAPS[id] || 40000;
+function splitChunks(text, size) {
+  const out = []; let i = 0;
+  while (i < text.length) {
+    let end = Math.min(i + size, text.length);
+    if (end < text.length) { const nl = text.lastIndexOf('\n', end); if (nl > i + size * 0.5) end = nl; }
+    out.push(text.slice(i, end)); i = end;
+  }
+  return out;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function askRetry(id, messages) {
+  try { return await ask(id, messages); }
+  catch (e) { if (e.status === 429 || /429|rate/i.test(e.message)) { await sleep(9000); return ask(id, messages); } throw e; }
+}
+// Ask one model about a possibly huge text: whole if it fits, else summarize chunks then answer from the summaries.
+async function askBig(id, sys, question, send, name) {
+  const cap = capOf(id);
+  if (question.length <= cap) return askRetry(id, [{ role: 'system', content: sys }, { role: 'user', content: question }]);
+  const chunks = splitChunks(question, Math.floor(cap * 0.7));
+  if (chunks.length > 14) throw new Error('النص أكبر من قدرة هذا النموذج المجاني (' + question.length + ' حرف)، تم تخطيه');
+  send({ type: 'notice', text: `${name}: النص طويل، يقرأه على ${chunks.length} أجزاء` });
+  const sums = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const s = await askRetry(id, [
+      { role: 'system', content: 'هذا جزء من نص أو كود طويل. لخّص بدقة ما فيه: الوظائف والمنطق والمتغيرات المهمة وأي أخطاء أو مشاكل ظاهرة، واحتفظ بأسماء الدوال. حتى 180 كلمة.' },
+      { role: 'user', content: `الجزء ${i + 1} من ${chunks.length}:\n${chunks[i]}` }]);
+    sums.push(`[ملخص الجزء ${i + 1}]\n${s}`);
+  }
+  const edges = question.slice(0, 1200) + '\n...\n' + question.slice(-1200);
+  return askRetry(id, [{ role: 'system', content: sys }, { role: 'user', content: `بداية ونهاية النص الأصلي (قد يحتوي طلب المستخدم):\n${edges}\n\nملخصات كل أجزاء النص الكامل:\n${sums.join('\n\n')}` }]);
+}
 
 const E = process.env;
 const PROVIDERS = [
@@ -52,7 +90,7 @@ async function callOpenAI(base, key, model, messages, extraHeaders = {}) {
   const r = await fetchT(base + '/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key, ...extraHeaders },
-    body: JSON.stringify({ model, messages, max_tokens: 1200, temperature: 0.7 }),
+    body: JSON.stringify({ model, messages, max_tokens: 800, temperature: 0.7 }),
   });
   const txt = await r.text();
   if (!r.ok) { const e = new Error(`HTTP ${r.status}: ${txt.slice(0, 160)}`); e.status = r.status; throw e; }
@@ -65,7 +103,7 @@ async function callOpenAI(base, key, model, messages, extraHeaders = {}) {
 async function callGemini(key, model, messages) {
   const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
   const contents = messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
-  const body = { contents, generationConfig: { maxOutputTokens: 2000, temperature: 0.7 } };
+  const body = { contents, generationConfig: { maxOutputTokens: 1500, temperature: 0.7, thinkingConfig: { thinkingBudget: 0 } } };
   if (sys) body.systemInstruction = { parts: [{ text: sys }] };
   const r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body),
@@ -138,33 +176,34 @@ async function council(question, ids, send) {
   const answers = {};
   await Promise.all(models.map(async m => {
     try {
-      const a = await ask(m.id, [{ role: 'system', content: SYS_ANSWER }, { role: 'user', content: question }]);
+      const a = await withDeadline(askBig(m.id, SYS_ANSWER, question, send, m.name), question.length > capOf(m.id) ? 240000 : 70000);
       answers[m.id] = a; send({ type: 'answer', id: m.id, name: m.name, text: a });
     } catch (e) { send({ type: 'answer_error', id: m.id, name: m.name, error: String(e.message).slice(0, 200) }); }
   }));
   const okIds = Object.keys(answers);
   if (!okIds.length) { send({ type: 'fatal', error: 'لم يرد أي نموذج. تحقق من المفاتيح أو حاول لاحقاً.' }); return; }
   // Stage 2
-  const labels = okIds.map((id, i) => `الجواب ${i + 1}:\n${answers[id]}`).join('\n\n---\n\n');
+  const qShort = question.length > 3000 ? question.slice(0, 1500) + '\n...[نص طويل، تم اختصار العرض هنا فقط]...\n' + question.slice(-1500) : question;
+  const labels = okIds.map((id, i) => `الجواب ${i + 1}:\n${answers[id].slice(0, 2500)}`).join('\n\n---\n\n');
   const critiques = {};
   if (okIds.length > 1) {
     send({ type: 'stage', stage: 'critique' });
     await Promise.all(okIds.map(async id => {
       const m = models.find(x => x.id === id);
       try {
-        const c = await ask(id, [{ role: 'system', content: SYS_CRIT }, { role: 'user', content: `الطلب:\n${question}\n\n${labels}` }]);
-        critiques[id] = c; send({ type: 'critique', id, name: m.name, text: c });
+        const c = await withDeadline(askRetry(id, [{ role: 'system', content: SYS_CRIT }, { role: 'user', content: `الطلب:\n${qShort}\n\n${labels}` }]), 60000);
+        critiques[id] = c.slice(0, 1500); send({ type: 'critique', id, name: m.name, text: c });
       } catch (e) { send({ type: 'critique_error', id, name: m.name, error: String(e.message).slice(0, 200) }); }
     }));
   }
   // Stage 3: try each successful model as judge until one works
   send({ type: 'stage', stage: 'final' });
   const critText = Object.keys(critiques).map((id, i) => `نقد ${i + 1}:\n${critiques[id]}`).join('\n\n---\n\n');
-  const prompt = `الطلب:\n${question}\n\n${labels}\n\n${critText ? 'النقد:\n' + critText : ''}`;
+  const prompt = `الطلب:\n${qShort}\n\n${labels}\n\n${critText ? 'النقد:\n' + critText : ''}`;
   const order = ['gemini', 'groq', 'groq-oss', 'mistral', ...okIds].filter((v, i, a) => okIds.includes(v) && a.indexOf(v) === i);
   for (const id of order) {
     try {
-      const f = await ask(id, [{ role: 'system', content: SYS_FINAL }, { role: 'user', content: prompt }]);
+      const f = await withDeadline(askRetry(id, [{ role: 'system', content: SYS_FINAL }, { role: 'user', content: prompt }]), 60000);
       send({ type: 'final', judge: models.find(x => x.id === id).name, text: f }); return;
     } catch (e) { /* try next judge */ }
   }
@@ -198,18 +237,23 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/api/council' && req.method === 'POST') {
     if (PASSWORD && req.headers['x-password'] !== PASSWORD) { res.writeHead(401).end('{}'); return; }
-    let body = '';
-    req.on('data', d => { body += d; if (body.length > 20000) req.destroy(); });
+    let body = ''; let tooBig = false;
+    req.on('data', d => { if (!tooBig) { body += d; if (body.length > MAX_BODY) { tooBig = true; body = ''; } } });
     req.on('end', async () => {
+      const jerr = (code, msg) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: msg })); };
+      if (tooBig) { jerr(413, 'النص كبير جداً (أكثر من 1.5 ميجا حرف)'); return; }
       let q;
-      try { q = JSON.parse(body); } catch { res.writeHead(400).end(); return; }
-      const question = String(q.question || '').slice(0, 4000).trim();
-      if (!question) { res.writeHead(400).end(); return; }
+      try { q = JSON.parse(body); } catch { jerr(400, 'طلب غير صالح'); return; }
+      const question = String(q.question || '').slice(0, MAX_BODY).trim();
+      if (!question) { jerr(400, 'النص فارغ'); return; }
       res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
-      const send = o => res.write(JSON.stringify(o) + '\n');
+      let closed = false; res.on('close', () => { closed = true; });
+      const send = o => { if (!closed) { try { res.write(JSON.stringify(o) + '\n'); } catch (e) {} } };
+      const hb = setInterval(() => send({ type: 'ping' }), 8000);
       try { await council(question, Array.isArray(q.models) ? q.models : allModels().map(m => m.id), send); }
       catch (e) { send({ type: 'fatal', error: String(e.message) }); }
-      res.end();
+      clearInterval(hb);
+      try { res.end(); } catch (e) {}
     });
     return;
   }
