@@ -16,7 +16,9 @@ const PROVIDERS = [
   { id: 'cerebras', name: 'Cerebras', key: E.CEREBRAS_API_KEY, base: 'https://api.cerebras.ai/v1', model: E.CEREBRAS_MODEL || 'llama-3.3-70b', prefer: /llama|gpt-oss|qwen/ },
   { id: 'github', name: 'GitHub Models', key: E.GITHUB_MODELS_TOKEN, base: 'https://models.github.ai/inference', model: E.GITHUB_MODEL || 'openai/gpt-4.1-mini', prefer: /gpt-4/ },
   { id: 'nvidia', name: 'NVIDIA NIM', key: E.NVIDIA_API_KEY, base: 'https://integrate.api.nvidia.com/v1', model: E.NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct', prefer: /llama.*70b/ },
-  { id: 'huggingface', name: 'Hugging Face', key: E.HF_TOKEN, base: 'https://router.huggingface.co/v1', model: E.HF_MODEL || 'Qwen/Qwen2.5-72B-Instruct', prefer: /qwen|llama/i },
+  { id: 'cohere', name: 'Cohere', key: E.COHERE_API_KEY, base: 'https://api.cohere.ai/compatibility/v1', model: E.COHERE_MODEL || 'command-a-03-2025', prefer: /command/ },
+ { id: 'cloudflare', name: 'Cloudflare Workers AI', key: E.CLOUDFLARE_API_TOKEN, base: 'https://api.cloudflare.com/client/v4/accounts/' + (E.CLOUDFLARE_ACCOUNT_ID || 'none') + '/ai/v1', model: E.CLOUDFLARE_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast', prefer: /llama/ },
+ { id: 'huggingface', name: 'Hugging Face', key: E.HF_TOKEN, base: 'https://router.huggingface.co/v1', model: E.HF_MODEL || 'Qwen/Qwen2.5-72B-Instruct', prefer: /qwen|llama/i },
 ];
 const OR_KEY = E.OPENROUTER_API_KEY;
 const OR_MAX = parseInt(E.OPENROUTER_MAX || '5', 10);
