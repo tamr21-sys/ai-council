@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مجلس الذكاء الاصطناعي</title>
+<style>
+:root{--bg:#0f1220;--card:#181c30;--line:#2a3050;--txt:#eef0fa;--mut:#9aa3c7;--acc:#7c8cff;--ok:#3ddc97;--bad:#ff7b8a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.7}
+.wrap{max-width:820px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;margin:8px 0 4px}
+.sub{color:var(--mut);margin:0 0 18px}
+textarea{width:100%;min-height:110px;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:14px;padding:14px;font:inherit;resize:vertical}
+textarea:focus,input:focus{outline:2px solid var(--acc)}
+input[type=password]{width:100%;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit}
+button{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:12px 22px;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;cursor:pointer}
+.chip input{accent-color:var(--acc)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.steps{display:flex;gap:6px;margin:18px 0 6px}
+.step{flex:1;text-align:center;font-size:13px;padding:6px;border-radius:10px;background:var(--card);color:var(--mut);border:1px solid var(--line)}
+.step.on{color:#fff;border-color:var(--acc);background:#232a55}
+.step.done{color:var(--ok);border-color:var(--ok)}
+.final{background:linear-gradient(135deg,#1d2350,#17304a);border:1px solid var(--acc);border-radius:16px;padding:18px;margin:16px 0}
+.final h2{margin:0 0 8px;font-size:18px;color:#c9d0ff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.card h3{margin:0 0 6px;font-size:15px;color:var(--acc)}
+.card.err h3{color:var(--bad)}
+.txt{white-space:pre-wrap;word-wrap:break-word}
+details{margin:10px 0}
+summary{cursor:pointer;color:var(--mut);padding:6px 0}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--mut);border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;vertical-align:middle;margin-inline-end:6px}
+@keyframes s{to{transform:rotate(360deg)}}
+.small{font-size:13px;color:var(--mut)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🏛️ مجلس الذكاء الاصطناعي</h1>
+  <p class="sub">اكتب طلبك. عدة نماذج تجاوب، تنتقد بعضها، ثم تطلع أفضل فكرة.</p>
+
+  <div id="login" class="hide">
+    <p>أدخل كلمة السر للدخول:</p>
+    <input id="pw" type="password" placeholder="كلمة السر" autocomplete="current-password">
+    <p><button id="pwbtn">دخول</button> <span id="pwerr" class="small"></span></p>
+  </div>
+
+  <div id="app" class="hide">
+    <textarea id="q" placeholder="مثال: شو أفضل مشروع صغير أبدأ فيه من الجوال بدون رأس مال؟"></textarea>
+    <div class="small">النماذج المشاركة (اختر ما تريد):</div>
+    <div class="chips" id="chips"></div>
+    <div class="row"><button id="go">ابدأ المجلس</button><span id="status" class="small"></span></div>
+
+    <div id="out" class="hide">
+      <div class="steps">
+        <div class="step" id="s1">١. الأجوبة</div>
+        <div class="step" id="s2">٢. النقد المتبادل</div>
+        <div class="step" id="s3">٣. الخلاصة</div>
+      </div>
+      <div id="finalbox"></div>
+      <details id="d1" open><summary>أجوبة النماذج</summary><div id="answers"></div></details>
+      <details id="d2"><summary>نقد النماذج لبعضها</summary><div id="crits"></div></details>
+    </div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let PW=sessionStorage.getItem('pw')||'';
+const H=()=>({'content-type':'application/json','x-password':PW});
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const md=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+
+async function init(){
+  const c=await (await fetch('/api/check',{headers:H()})).json();
+  if(c.needsPassword&&!c.ok){$('login').classList.remove('hide');return}
+  $('login').classList.add('hide');$("app").classList.remove("hide");await loadModels();
+}
+$('pwbtn').onclick=async()=>{PW=$('pw').value;sessionStorage.setItem('pw',PW);const c=await (await fetch('/api/check',{headers:H()})).json();
+  if(c.ok)init();else $('pwerr').textContent='كلمة السر غير صحيحة'};
+async function loadModels(){
+  const r=await fetch('/api/models',{headers:H()});const j=await r.json();
+  $('chips').innerHTML='';
+  if(!j.models.length){$('chips').innerHTML='<span class="small">لا توجد نماذج مفعّلة بعد. أضف مفاتيح API.</span>';$('go').disabled=true}
+  j.models.forEach(m=>{const l=document.createElement('label');l.className='chip';
+    l.innerHTML=`<input type="checkbox" checked value="${esc(m.id)}"> ${esc(m.name)}`;$('chips').appendChild(l)});
+}
+function step(n,state){$('s'+n).className='step '+state}
+$('go').onclick=async()=>{
+  const question=$('q').value.trim();if(!question)return;
+  const models=[...document.querySelectorAll('#chips input:checked')].map(i=>i.value);
+  if(!models.length){$('status').textContent='اختر نموذجاً واحداً على الأقل';return}
+  $('go').disabled=true;$('status').innerHTML='<span class="spin"></span>المجلس يفكر...';
+  $('out').classList.remove('hide');$('answers').innerHTML='';$('crits').innerHTML='';$('finalbox').innerHTML='';
+  step(1,'on');step(2,'');step(3,'');
+  const pend={};
+  try{
+    let r;
+    for(let t=0;t<5;t++){
+      try{r=await fetch('/api/council',{method:'POST',headers:H(),body:JSON.stringify({question,models})})}catch(e){r=null}
+      if(r&&r.ok)break;
+      if(r&&r.status===401)throw new Error('كلمة السر غير صحيحة');
+      $('status').textContent='السيرفر يستيقظ، أعيد المحاولة... ('+(t+1)+'/5)';
+      await new Promise(z=>setTimeout(z,8000));
+    }
+    if(!r||!r.ok)throw new Error('تعذر الاتصال ('+(r?r.status:'شبكة')+')');
+    const rd=r.body.getReader();const dec=new TextDecoder();let buf='';
+    while(true){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+      let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(line.trim())handle(JSON.parse(line),pend)}}
+  }catch(e){$('status').textContent='خطأ: '+e.message}
+  $('go').disabled=false;
+};
+function card(name,text,err){return `<div class="card ${err?'err':''}"><h3>${esc(name)}</h3><div class="txt">${err?esc(text):md(text)}</div></div>`}
+function handle(m,pend){
+  if(m.type==='start'){m.models.forEach(x=>{$('answers').insertAdjacentHTML('beforeend',`<div class="card" id="a-${CSS.escape(x.id)}"><h3>${esc(x.name)}</h3><div class="small"><span class="spin"></span>يفكر...</div></div>`)})}
+  else if(m.type==='answer'){const e=document.getElementById('a-'+CSS.escape(m.id));if(e)e.outerHTML=card(m.name,m.text)}
+  else if(m.type==='answer_error'){const e=document.getElementById('a-'+CSS.escape(m.id));if(e)e.outerHTML=card(m.name,'تعذر الرد: '+m.error,true)}
+  else if(m.type==='stage'&&m.stage==='critique'){step(1,'done');step(2,'on');$('d2').open=true}
+  else if(m.type==='critique'){$('crits').insertAdjacentHTML('beforeend',card(m.name,m.text))}
+  else if(m.type==='critique_error'){$('crits').insertAdjacentHTML('beforeend',card(m.name,'تعذر النقد: '+m.error,true))}
+  else if(m.type==='stage'&&m.stage==='final'){step(1,'done');step(2,'done');step(3,'on')}
+  else if(m.type==='final'){step(3,'done');$('status').textContent='تم ✅';
+    $('finalbox').innerHTML=`<div class="final"><h2>✨ أفضل فكرة</h2><div class="txt">${md(m.text)}</div><p class="small">رئيس المجلس: ${esc(m.judge)}</p><button id="cp">نسخ</button></div>`;
+    $('cp').onclick=()=>{navigator.clipboard.writeText(m.text);$('cp').textContent='تم النسخ'};
+    $('d1').open=false;$('d2').open=false;$('finalbox').scrollIntoView({behavior:'smooth'})}
+  else if(m.type==='fatal'){$('status').textContent=m.error}
+}
+init().then(()=>{if(location.search==='?demo'){$('q').value='شو أفضل مشروع صغير أبدأه من الجوال بدون رأس مال؟';$('go').click()}});
+</script>
+</body>
+</html>
